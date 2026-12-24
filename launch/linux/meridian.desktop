@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MERIDIAN Flight Instruments
+Comment=Star Citizen flight instruments and telemetry monitor
+Exec=meridian.sh --live
+Icon=meridian
+Categories=Game;Utility;
+Terminal=false

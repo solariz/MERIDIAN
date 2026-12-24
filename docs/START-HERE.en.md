@@ -50,3 +50,7 @@ Both start in **Dark**. On Windows, right-click the tray icon and open **Desktop
 | Browser cannot connect | Check the network adapter, guest or client isolation and private firewall rules. Request a fresh pairing code on the PC. |
 
 For more detail see `FEATURE-GUIDE.en.md` in the portable folder or `docs/INSTRUMENTS.en.md` in the source. To roll back, quit from the tray and launch the previous copy from its own folder.
+
+## Linux notes
+
+On Linux, run `./launch/linux/meridian.sh --live` with a native Linux Electron 45.8.2 binary (on `PATH` or via `MERIDIAN_ELECTRON`) instead of running MERIDIAN under Wine. When Star Citizen runs under Wine or Proton, MERIDIAN discovers `attributes.xml` in common prefixes and connects to `127.0.0.1:2942`. GPU metrics use `nvidia-smi` and CPU temperature/power fall back to read-only `/sys/class/hwmon` and RAPL when available.

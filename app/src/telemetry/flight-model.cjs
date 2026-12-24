@@ -51,12 +51,44 @@ function makerFor(manufacturer, shipName) {
     return '';
 }
 
-function telemetryRoots() {
+function listSubdirs(dir, readdir) {
+    try {
+        return readdir(dir, { withFileTypes: true })
+            .filter(e => e.isDirectory())
+            .map(e => path.join(dir, e.name));
+    } catch { return []; }
+}
+
+function telemetryRoots(options = {}) {
+    const platform = options.platform || process.platform;
+    const env = options.env || process.env;
+    const home = options.home || os.homedir();
+    const readdir = options.readdir || fs.readdirSync;
+    const channels = ['LIVE', 'PTU', 'EPTU', 'HOTFIX', 'TECH-PREVIEW'];
     const roots = [];
-    if (process.env.SC_TELEMETRY_PROFILE_ROOT) roots.push(process.env.SC_TELEMETRY_PROFILE_ROOT);
-    const bases = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], 'C:/Program Files'].filter(Boolean);
+    if (env.SC_TELEMETRY_PROFILE_ROOT) roots.push(env.SC_TELEMETRY_PROFILE_ROOT);
+    if (platform === 'linux') {
+        const prefixes = [
+            env.WINEPREFIX,
+            path.join(home, 'Games', 'star-citizen'),
+            path.join(home, '.wine'),
+            path.join(home, 'Games', 'lutris', 'star-citizen'),
+            path.join(home, 'Games', 'star-citizen-lutris'),
+            ...listSubdirs(path.join(home, '.local', 'share', 'bottles', 'bottles'), readdir),
+            ...listSubdirs(path.join(home, '.local', 'share', 'Steam', 'steamapps', 'compatdata'), readdir).map(d => path.join(d, 'pfx')),
+            ...listSubdirs(path.join(home, '.steam', 'steam', 'steamapps', 'compatdata'), readdir).map(d => path.join(d, 'pfx')),
+            ...listSubdirs(path.join(home, '.var', 'app', 'com.valvesoftware.Steam', '.local', 'share', 'Steam', 'steamapps', 'compatdata'), readdir).map(d => path.join(d, 'pfx')),
+        ].filter(Boolean);
+        for (const prefix of new Set(prefixes)) {
+            for (const channel of channels) {
+                roots.push(path.join(prefix, 'drive_c', 'Program Files', 'Roberts Space Industries', 'StarCitizen', channel));
+            }
+        }
+        return [...new Set(roots)];
+    }
+    const bases = [env.ProgramFiles, env['ProgramFiles(x86)'], 'C:/Program Files'].filter(Boolean);
     for (const base of new Set(bases)) {
-        for (const channel of ['LIVE', 'PTU', 'EPTU', 'HOTFIX', 'TECH-PREVIEW']) {
+        for (const channel of channels) {
             roots.push(path.join(base, 'Roberts Space Industries', 'StarCitizen', channel));
         }
     }
@@ -99,11 +131,13 @@ function discoverPassphrase() {
         if (!install.isDirectory()) continue;
         let clients = [];
         for (const userDir of ['user', 'USER']) {
-            try {
-                const dir = path.join(root, userDir, 'Client');
-                const entries = fs.readdirSync(dir, { withFileTypes: true });
-                clients.push(...entries.filter(e => e.isDirectory()).map(e => path.join(dir, e.name)));
-            } catch { /* channel or profile folder not present */ }
+            for (const clientName of ['Client', 'client']) {
+                try {
+                    const dir = path.join(root, userDir, clientName);
+                    const entries = fs.readdirSync(dir, { withFileTypes: true });
+                    clients.push(...entries.filter(e => e.isDirectory()).map(e => path.join(dir, e.name)));
+                } catch { /* channel or profile folder not present */ }
+            }
         }
         for (const clientDir of clients) {
             const file = path.join(clientDir, 'Profiles', 'default', 'attributes.xml');

@@ -3,7 +3,10 @@ No installer, network, signing key, game installation or local profile is used.
 """
 import argparse
 import hashlib
+import io
 import json
+import os
+import tarfile
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
@@ -11,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'app'
 VERSION = json.loads((APP/'package.json').read_text(encoding='utf8'))['version']
 LABEL = 'MERIDIAN-' + VERSION + '-LIVE-win-x64'
+LINUX_LABEL = 'MERIDIAN-' + VERSION + '-LIVE-linux-x64'
+LINUX_LAUNCHERS = ('meridian.sh', 'meridian.desktop')
 APP_DIR = 'runtime/resources/app/'
 PIN = json.loads((ROOT/'tools/base-runtime.json').read_text(encoding='utf8'))
 EXTRAS = json.loads((ROOT/'tools/mobile-runtime.json').read_text(encoding='utf8'))
@@ -134,12 +139,107 @@ def assemble(base, dest):
     print(f'{dest}  {len(checks)} entries')
     print('SHA256',digest(dest.read_bytes()))
 
+
+def linux_app_files():
+    for pat in PATTERNS:
+        if pat.startswith('tools/sensors/'):
+            continue
+        matches = sorted(APP.glob(pat))
+        if not matches:
+            raise ValueError(f'Empty pattern {pat}')
+        for src in matches:
+            if not src.is_file() or src.is_symlink() or not src.resolve().is_relative_to(APP):
+                raise ValueError(f'Not a local file {src}')
+            yield APP_DIR + src.relative_to(APP).as_posix(), src
+    nm = APP / 'node_modules'
+    if not nm.is_dir():
+        raise ValueError('Missing app/node_modules, run npm ci in app first')
+    for src in sorted(nm.rglob('*')):
+        if src.is_file() and not src.is_symlink():
+            if not src.resolve().is_relative_to(nm.resolve()):
+                raise ValueError(f'Outside node_modules {src}')
+            yield APP_DIR + src.relative_to(APP).as_posix(), src
+
+def _iter_linux_runtime(base):
+    if base.is_dir():
+        for src in sorted(base.rglob('*')):
+            if src.is_file() and not src.is_symlink():
+                rel = src.relative_to(base).as_posix()
+                if rel.startswith('resources/app/'):
+                    continue
+                mode = 0o755 if os.access(src, os.X_OK) else 0o644
+                yield 'runtime/' + rel, src.read_bytes(), mode
+    elif base.is_file():
+        with ZipFile(base) as z:
+            for info in sorted(z.infolist(), key=lambda i: i.filename):
+                if info.is_dir():
+                    continue
+                rel = info.filename.lstrip('/')
+                if rel.startswith('resources/app/'):
+                    continue
+                unix_mode = (info.external_attr >> 16) & 0o777
+                mode = 0o755 if (unix_mode & 0o111) or rel in ('electron', 'chrome-sandbox', 'chrome_crashpad_handler') else 0o644
+                yield 'runtime/' + rel, z.read(info.filename), mode
+    else:
+        raise ValueError('Linux runtime must be an Electron directory or ZIP')
+
+def assemble_linux(base, dest):
+    if not base.exists() or base.resolve() == dest.resolve():
+        raise ValueError('Use a Linux Electron runtime directory/ZIP and a distinct destination')
+    if dest.exists():
+        raise FileExistsError(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    checks = {}
+    runtime_entries = list(_iter_linux_runtime(base))
+    runtime_map = {n: d for n, d, _ in runtime_entries}
+    if runtime_map.get('runtime/version', b'').strip() != b'45.8.2':
+        raise ValueError('Linux release requires Electron 45.8.2 runtime')
+    if runtime_map.get('runtime/electron', b'')[:4] != b'\x7fELF':
+        raise ValueError('Missing Linux ELF electron binary in runtime')
+    with tarfile.open(dest, 'w:gz', compresslevel=6) as tar:
+        def add(name, data, mode=0o644):
+            if name.lower() in checks or '\\' in name or ':' in name or name.startswith('/') or '..' in PurePosixPath(name).parts:
+                raise ValueError(f'Invalid or repeated entry {name}')
+            info = tarfile.TarInfo(LINUX_LABEL + '/' + name)
+            info.size = len(data)
+            info.mode = mode
+            info.mtime = 1797984000
+            info.uid = 0
+            info.gid = 0
+            info.uname = ''
+            info.gname = ''
+            tar.addfile(info, io.BytesIO(data))
+            checks[name.lower()] = f'{digest(data)}  {name}\n'
+        for name, data, mode in runtime_entries:
+            add(name, data, mode)
+        for name in LINUX_LAUNCHERS:
+            src = ROOT / 'launch' / 'linux' / name
+            data = src.read_bytes().replace(b'\r\n', b'\n')
+            add(name, data, 0o755 if name.endswith('.sh') else 0o644)
+        for src_rel, target in DOCS.items():
+            add(target, (ROOT / src_rel).read_bytes())
+        for name, path in linux_app_files():
+            data = path.read_bytes()
+            if name == APP_DIR + 'package.json':
+                data = portable_package(data)
+            elif not name.startswith(APP_DIR + 'node_modules/') and path.suffix in ('.css','.md','.js','.cjs','.html','.json','.proto','.txt'):
+                data = data.replace(b'\r\n', b'\n')
+            add(name, data)
+        add('INTEGRITY-SHA256.txt', ''.join(checks[k] for k in sorted(checks)).encode())
+    print(f'{dest}  {len(checks)} entries')
+    print('SHA256', digest(dest.read_bytes()))
+
 if __name__ == '__main__':
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('base',type=Path,help='Compatible MERIDIAN LIVE Windows x64 ZIP')
-    p.add_argument('--out',type=Path,default=ROOT/'dist'/(LABEL+'.zip'))
+    p.add_argument('base',type=Path,help='Compatible MERIDIAN LIVE Windows x64 ZIP (or Linux Electron 45.8.2 dir/ZIP with --platform linux)')
+    p.add_argument('--platform',choices=('win','linux'),default='win')
+    p.add_argument('--out',type=Path,default=None)
     args=p.parse_args()
+    out = args.out or (ROOT/'dist'/(LINUX_LABEL+'.tar.gz' if args.platform=='linux' else LABEL+'.zip'))
     try:
-        assemble(args.base,args.out)
+        if args.platform == 'linux':
+            assemble_linux(args.base, out)
+        else:
+            assemble(args.base, out)
     except FileExistsError:
         raise SystemExit('Output already exists. Choose a new --out filename.')

@@ -125,3 +125,7 @@ CPU 温度和封装功耗缺失时，先在待机页查看托盘提示。重启�
 - 全新安装使用 `%APPDATA%\MERIDIAN Flight Instruments`。如果新目录尚不存在，但检测到旧目录 `%APPDATA%\StarDeck Signal v3 Portable`，程序会继续使用旧目录，两个目录都存在时使用新目录。程序不会复制或删除旧配置。同一时间只运行一个版本即可。
 - 如需回到旧版，请先从托盘退出 MERIDIAN，再从原来的文件夹启动旧版。若两个版本共用旧配置目录，修改口令或显示目标也会影响旧版。
 - 其他页面的触发条件与演示时间，请查看便携包中的 `FEATURE-GUIDE.md` 或源码包中的 `docs/INSTRUMENTS.md`。主程序不包含私人遥测样本，也不会播放展示视频的配乐或提示音。
+
+## Linux 说明
+
+Linux 用户可直接使用 Linux 版 Electron 45.8.2 运行 `./launch/linux/meridian.sh --live`（或通过 `MERIDIAN_ELECTRON` 指定路径），无需把 MERIDIAN 放进 Wine。游戏在 Wine / Proton 下运行时，程序会自动查找常见前缀中的 `attributes.xml` 并连接 `127.0.0.1:2942`。显卡读数调用 `nvidia-smi`，CPU 温度与功耗在可读时直接读取 `/sys/class/hwmon` 与 RAPL。
