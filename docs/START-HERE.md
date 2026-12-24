@@ -128,4 +128,4 @@ CPU 温度和封装功耗缺失时，先在待机页查看托盘提示。重启�
 
 ## Linux 说明
 
-Linux 用户可直接使用 Linux 版 Electron 45.8.2 运行 `./launch/linux/meridian.sh --live`（或通过 `MERIDIAN_ELECTRON` 指定路径），无需把 MERIDIAN 放进 Wine。游戏在 Wine / Proton 下运行时，程序会自动查找常见前缀中的 `attributes.xml` 并连接 `127.0.0.1:2942`。显卡读数调用 `nvidia-smi`，CPU 温度与功耗在可读时直接读取 `/sys/class/hwmon` 与 RAPL。
+解压 Linux 便携归档后直接运行 `./meridian.sh --live` 即可（`runtime/` 已内置 Electron 45.8.2，无需把 MERIDIAN 放进 Wine）。如从源码目录启动，请使用 `./launch/linux/meridian.sh --live`（需在 `PATH` 中提供 Electron 45.8.2，或通过 `MERIDIAN_ELECTRON` 指定路径）。游戏在 Wine / Proton 下运行时，程序会自动查找常见前缀中的 `attributes.xml` 并连接 `127.0.0.1:2942`。显卡读数调用 `nvidia-smi`，CPU 温度与功耗在可读时直接读取 `/sys/class/hwmon` 与 RAPL。

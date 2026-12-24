@@ -250,7 +250,7 @@ npm test
 
 如果本机已有匹配的 Electron 45.8.2 命令，也可以运行 `npm run demo` 或 `npm start`。应用版本为 `1.5.0`。[构建和校验便携包](docs/RELEASE.md)
 
-**Linux 原生运行**　在 Linux 上无需通过 Wine 运行 MERIDIAN。准备好 Linux 版 Electron 45.8.2 后，可用 `./launch/linux/meridian.sh --live`（或设置 `MERIDIAN_ELECTRON=/path/to/electron`）直接启动。Wine / Proton 下运行的《星际公民》同样监听本机 `127.0.0.1:2942`，程序会自动扫描常见 Wine、LUG-Helper、Lutris、Bottles 和 Steam / Proton 目录中的 `attributes.xml`（也支持 `SC_TELEMETRY_PROFILE_ROOT` 与 `SC_TELEMETRY_PASSPHRASE`）。GPU 读数使用 `PATH` 中的 `nvidia-smi`，CPU 温度与封装功耗在缺少 `sensor-live.json` 时自动回退到只读 `/sys/class/hwmon` 与 RAPL。如需打包 Linux 便携归档，可运行：
+**Linux 原生运行**　在 Linux 上无需通过 Wine 运行 MERIDIAN。使用 Linux 便携归档时（`runtime/` 已内置 Electron 45.8.2），解压后直接运行 `./meridian.sh --live`。从源码目录启动时，请使用 `./launch/linux/meridian.sh --live`（需在 `PATH` 中提供 Linux 版 Electron 45.8.2，或设置 `MERIDIAN_ELECTRON=/path/to/electron`）。Wine / Proton 下运行的《星际公民》同样监听本机 `127.0.0.1:2942`，程序会自动扫描常见 Wine、LUG-Helper、Lutris、Bottles 和 Steam / Proton 目录中的 `attributes.xml`（也支持 `SC_TELEMETRY_PROFILE_ROOT` 与 `SC_TELEMETRY_PASSPHRASE`）。GPU 读数使用 `PATH` 中的 `nvidia-smi`，CPU 温度与封装功耗在缺少 `sensor-live.json` 时自动回退到只读 `/sys/class/hwmon` 与 RAPL。如需自行打包 Linux 便携归档（传入解压后的 Electron 45.8.2 目录或 ZIP）：
 
 ```sh
 python3 tools/package.py --platform linux /path/to/electron-45.8.2
