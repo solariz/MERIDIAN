@@ -129,17 +129,21 @@ function discoverPassphrase() {
         let install;
         try { install = fs.statSync(root); } catch { continue; }
         if (!install.isDirectory()) continue;
-        let clients = [];
+        const clients = new Map();
         for (const userDir of ['user', 'USER']) {
             for (const clientName of ['Client', 'client']) {
                 try {
                     const dir = path.join(root, userDir, clientName);
-                    const entries = fs.readdirSync(dir, { withFileTypes: true });
-                    clients.push(...entries.filter(e => e.isDirectory()).map(e => path.join(dir, e.name)));
+                    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                        if (!e.isDirectory()) continue;
+                        const client = path.join(dir, e.name);
+                        // Case-insensitive filesystems list the same folder under several spellings.
+                        clients.set(process.platform === 'win32' ? client.toLowerCase() : client, client);
+                    }
                 } catch { /* channel or profile folder not present */ }
             }
         }
-        for (const clientDir of clients) {
+        for (const clientDir of clients.values()) {
             const file = path.join(clientDir, 'Profiles', 'default', 'attributes.xml');
             let stat, xml;
             try { stat = fs.statSync(file); xml = fs.readFileSync(file, 'utf8'); } catch { continue; }

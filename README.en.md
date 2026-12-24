@@ -250,7 +250,7 @@ This install skips the Electron download. Quit any running copy of MERIDIAN from
 
 If Electron 45.8.2 is already on your PATH, you can also run `npm run demo` or `npm start`. The package version is `1.5.0`. [Build and verify the portable ZIP](docs/RELEASE.en.md)
 
-**Native Linux** — MERIDIAN runs natively on Linux without Wine. With a Linux Electron 45.8.2 binary on `PATH` (or via `MERIDIAN_ELECTRON=/path/to/electron`), start it with `./launch/linux/meridian.sh --live`. Star Citizen running under Wine or Proton still serves local telemetry on `127.0.0.1:2942`; MERIDIAN auto-discovers `attributes.xml` across common Wine, LUG-Helper, Lutris, Bottles and Steam/Proton prefixes (or via `SC_TELEMETRY_PROFILE_ROOT` / `SC_TELEMETRY_PASSPHRASE`). GPU readings use `nvidia-smi` from `PATH`, and CPU temperature/package power fall back to read-only `/sys/class/hwmon` and RAPL when `sensor-live.json` is absent. To assemble and verify an optional Linux portable archive:
+**Native Linux:** MERIDIAN runs natively on Linux without Wine. With a Linux Electron 45.8.2 binary on `PATH` (or via `MERIDIAN_ELECTRON=/path/to/electron`), start it with `./launch/linux/meridian.sh --live`. Star Citizen running under Wine or Proton still serves local telemetry on `127.0.0.1:2942`; MERIDIAN auto-discovers `attributes.xml` across common Wine, LUG-Helper, Lutris, Bottles and Steam/Proton prefixes (or via `SC_TELEMETRY_PROFILE_ROOT` / `SC_TELEMETRY_PASSPHRASE`). GPU readings use `nvidia-smi` from `PATH`, and CPU temperature/package power fall back to read-only `/sys/class/hwmon` and RAPL when `sensor-live.json` is absent. To assemble and verify an optional Linux portable archive:
 
 ```sh
 python3 tools/package.py --platform linux /path/to/electron-45.8.2

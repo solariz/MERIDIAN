@@ -12,6 +12,32 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def _verify_common(names, read):
+    """Checks shared by the Windows ZIP and the Linux tar.gz: manifest, app metadata, notices and renderer scripts."""
+    require('INTEGRITY-SHA256.txt' in names, 'Missing INTEGRITY-SHA256.txt')
+    checks=read('INTEGRITY-SHA256.txt').decode().splitlines()
+    mapped={n:h for h,n in (line.split('  ',1) for line in checks)}
+    require(len(mapped)==len(checks)==len(names)-1,'Manifest count mismatch')
+    require(set(mapped)==names-{'INTEGRITY-SHA256.txt'},'Incomplete manifest')
+    for n,h in mapped.items():
+        require(hashlib.sha256(read(n)).hexdigest()==h,f'Bad checksum {n}')
+    app=json.loads(read(APP_DIR+'package.json'))
+    require('scripts' not in app, 'Portable app must not advertise developer commands')
+    source = json.loads((Path(__file__).resolve().parents[1]/'app/package.json').read_text(encoding='utf8'))
+    require(app == {k:v for k,v in source.items() if k != 'scripts'}, 'Portable metadata differs from source')
+    require(APP_DIR+app['main'] in names,'Missing app main')
+    require(app['version']==VERSION and app['productName']=='MERIDIAN','Unexpected release metadata')
+    require(app.get('license')=='Apache-2.0','Unexpected app license')
+    for required in ('LICENSE','NOTICE','TRADEMARK.md'):
+        require(required in names,f'Missing legal notice {required}')
+    for entry in ('index','demo','settings','mobile','pair'):
+        base=APP_DIR+'src/renderer/'
+        html=read(base+entry+'.html').decode()
+        for script in re.findall(r'script src="([^"]+)"',html):
+            require(base+script in names,f'Missing script {script}')
+        require(('v5/feed.js' in html)==(entry=='demo'),'Mixed entry points')
+    return app, mapped
+
 def verify(archive):
     expected=set(PIN)|{name for name,_ in file_list()}|{'INTEGRITY-SHA256.txt'}
     with ZipFile(archive) as z:
@@ -24,12 +50,9 @@ def verify(archive):
         require(names==expected, 'Unexpected or missing files '+repr(expected^names))
         def read(n):
             return z.read(prefix+n)
-        checks=read('INTEGRITY-SHA256.txt').decode().splitlines()
-        mapped={n:h for h,n in (line.split('  ',1) for line in checks)}
-        require(len(mapped)==len(checks)==len(names)-1,'Manifest count mismatch')
-        require(set(mapped)==names-{'INTEGRITY-SHA256.txt'},'Incomplete manifest')
+        app,mapped=_verify_common(names,read)
         for n,h in mapped.items():
-            require(hashlib.sha256(read(n)).hexdigest()==h==PIN.get(n,h),f'Bad checksum {n}')
+            require(h==PIN.get(n,h),f'Bad checksum {n}')
         for path,h in EXTRAS.items():
             require(mapped.get(APP_DIR+path)==h,'Dependency mismatch '+path)
         for name,file in file_list():
@@ -44,21 +67,8 @@ def verify(archive):
         require(read('runtime/MERIDIAN.exe')[:2]==b'MZ','Missing Windows runtime')
         for name in LAUNCHERS:
             require(b'\r\n' in read(name),f'Bad line endings {name}')
-        app=json.loads(read(APP_DIR+'package.json'))
-        require('scripts' not in app, 'Portable app must not advertise developer commands')
-        source = json.loads((Path(__file__).resolve().parents[1]/'app/package.json').read_text(encoding='utf8'))
-        require(app == {k:v for k,v in source.items() if k != 'scripts'}, 'Portable metadata differs from source')
-        require(APP_DIR+app['main'] in names,'Missing app main')
-        require(app['version']==VERSION and app['productName']=='MERIDIAN','Unexpected release metadata')
-        require(app.get('license')=='Apache-2.0','Unexpected app license')
-        for required in ('LICENSE','NOTICE','TRADEMARK.md',SENSOR_LICENSE_DIR+'README.md',SENSOR_LICENSE_DIR+'MPL-2.0.txt'):
+        for required in (SENSOR_LICENSE_DIR+'README.md',SENSOR_LICENSE_DIR+'MPL-2.0.txt'):
             require(required in names,f'Missing legal notice {required}')
-        for entry in ('index','demo','settings','mobile','pair'):
-            base=APP_DIR+'src/renderer/'
-            html=read(base+entry+'.html').decode()
-            for script in re.findall(r'script src="([^"]+)"',html):
-                require(base+script in names,f'Missing script {script}')
-            require(('v5/feed.js' in html)==(entry=='demo'),'Mixed entry points')
         print(f'OK {len(names)} files, {len(PIN)+len(EXTRAS)} pinned dependencies, version {app["version"]}')
 
 
@@ -74,34 +84,13 @@ def verify_linux(archive):
         names = set(by_name)
         def read(n):
             return tar.extractfile(by_name[n]).read()
-        require('INTEGRITY-SHA256.txt' in names, 'Missing INTEGRITY-SHA256.txt')
-        checks = read('INTEGRITY-SHA256.txt').decode().splitlines()
-        mapped = {n: h for h, n in (line.split('  ', 1) for line in checks)}
-        require(len(mapped) == len(checks) == len(names) - 1, 'Manifest count mismatch')
-        require(set(mapped) == names - {'INTEGRITY-SHA256.txt'}, 'Incomplete manifest')
-        for n, h in mapped.items():
-            require(hashlib.sha256(read(n)).hexdigest() == h, f'Bad checksum {n}')
         require(read('runtime/electron')[:4] == b'\x7fELF', 'Missing Linux ELF runtime')
         require(bool(by_name['runtime/electron'].mode & 0o111), 'runtime/electron is not executable')
         require(bool(by_name['meridian.sh'].mode & 0o111), 'meridian.sh is not executable')
         for name in LINUX_LAUNCHERS:
             require(name in names, f'Missing Linux launcher {name}')
             require(b'\r\n' not in read(name), f'Bad line endings {name}')
-        app = json.loads(read(APP_DIR + 'package.json'))
-        require('scripts' not in app, 'Portable app must not advertise developer commands')
-        source = json.loads((Path(__file__).resolve().parents[1] / 'app/package.json').read_text(encoding='utf8'))
-        require(app == {k: v for k, v in source.items() if k != 'scripts'}, 'Portable metadata differs from source')
-        require(APP_DIR + app['main'] in names, 'Missing app main')
-        require(app['version'] == VERSION and app['productName'] == 'MERIDIAN', 'Unexpected release metadata')
-        require(app.get('license') == 'Apache-2.0', 'Unexpected app license')
-        for required in ('LICENSE', 'NOTICE', 'TRADEMARK.md'):
-            require(required in names, f'Missing legal notice {required}')
-        for entry in ('index', 'demo', 'settings', 'mobile', 'pair'):
-            base = APP_DIR + 'src/renderer/'
-            html = read(base + entry + '.html').decode()
-            for script in re.findall(r'script src="([^"]+)"', html):
-                require(base + script in names, f'Missing script {script}')
-            require(('v5/feed.js' in html) == (entry == 'demo'), 'Mixed entry points')
+        app, _ = _verify_common(names, read)
         print(f'OK {len(names)} files, Linux portable runtime, version {app["version"]}')
 
 if __name__=='__main__':

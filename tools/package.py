@@ -2,6 +2,7 @@
 No installer, network, signing key, game installation or local profile is used.
 """
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -62,7 +63,7 @@ def portable_package(data):
     package.pop('scripts', None)
     return (json.dumps(package, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
 
-def file_list():
+def file_list(exclude_prefixes=()):
     yield from ((f,ROOT/'launch'/f) for f in LAUNCHERS)
     yield from ((target,ROOT/src) for src,target in DOCS.items())
     for name,h in sorted(EXTRAS.items()):
@@ -74,6 +75,8 @@ def file_list():
             raise ValueError('Missing or modified mobile dependency, run npm ci in app: '+name)
         yield APP_DIR+name,item
     for pat in PATTERNS:
+        if pat.startswith(exclude_prefixes):
+            continue
         matches = sorted(APP.glob(pat))
         if not matches:
             raise ValueError(f'Empty pattern {pat}')
@@ -141,16 +144,12 @@ def assemble(base, dest):
 
 
 def linux_app_files():
-    for pat in PATTERNS:
-        if pat.startswith('tools/sensors/'):
-            continue
-        matches = sorted(APP.glob(pat))
-        if not matches:
-            raise ValueError(f'Empty pattern {pat}')
-        for src in matches:
-            if not src.is_file() or src.is_symlink() or not src.resolve().is_relative_to(APP):
-                raise ValueError(f'Not a local file {src}')
-            yield APP_DIR + src.relative_to(APP).as_posix(), src
+    # Reuse the shared source list, but only app files (launchers, docs and
+    # sensor licences are added separately or are Windows-only) and without the
+    # pinned mobile extras, which the full node_modules walk below covers.
+    for name, src in file_list(exclude_prefixes=('tools/sensors/',)):
+        if name.startswith(APP_DIR) and not name.startswith(APP_DIR + 'node_modules/'):
+            yield name, src
     nm = APP / 'node_modules'
     if not nm.is_dir():
         raise ValueError('Missing app/node_modules, run npm ci in app first')
@@ -196,7 +195,8 @@ def assemble_linux(base, dest):
         raise ValueError('Linux release requires Electron 45.8.2 runtime')
     if runtime_map.get('runtime/electron', b'')[:4] != b'\x7fELF':
         raise ValueError('Missing Linux ELF electron binary in runtime')
-    with tarfile.open(dest, 'w:gz', compresslevel=6) as tar:
+    with open(dest, 'xb') as raw, gzip.GzipFile(filename='', fileobj=raw, mode='wb', compresslevel=6, mtime=1797984000) as gz, \
+            tarfile.open(fileobj=gz, mode='w') as tar:
         def add(name, data, mode=0o644):
             if name.lower() in checks or '\\' in name or ':' in name or name.startswith('/') or '..' in PurePosixPath(name).parts:
                 raise ValueError(f'Invalid or repeated entry {name}')

@@ -42,7 +42,17 @@ function readTrimmed(filePath) {
   try { return fs.readFileSync(filePath, 'utf8').trim(); } catch { return null; }
 }
 
-function readLinuxHwmonCpuTemp(hwmonRoot = '/sys/class/hwmon') {
+const HWMON_RESCAN_MS = 30000;
+
+function parseLinuxTempC(raw) {
+  if (raw === null || raw === '') return null;
+  const milli = Number(raw);
+  if (!Number.isFinite(milli)) return null;
+  const tempC = milli / 1000;
+  return tempC >= 0 && tempC <= 130 ? tempC : null;
+}
+
+function findLinuxHwmonTempFile(hwmonRoot = '/sys/class/hwmon') {
   let entries;
   try { entries = fs.readdirSync(hwmonRoot); } catch { return null; }
   const found = new Map();
@@ -61,20 +71,22 @@ function readLinuxHwmonCpuTemp(hwmonRoot = '/sys/class/hwmon') {
     const inputs = files.filter(f => /^temp\d+_input$/.test(f)).sort();
     let fallback = null;
     for (const input of inputs) {
-      const raw = readTrimmed(path.join(dir, input));
-      const milli = raw !== null ? Number(raw) : NaN;
-      if (!Number.isFinite(milli)) continue;
-      const tempC = milli / 1000;
-      if (tempC < 0 || tempC > 130) continue;
+      const file = path.join(dir, input);
+      if (parseLinuxTempC(readTrimmed(file)) === null) continue;
       const label = readTrimmed(path.join(dir, input.replace('_input', '_label'))) || '';
       if (/^(Tctl|Tdie|Package id 0|CPU|Core 0)$/i.test(label) || /Tctl|Package/i.test(label)) {
-        return tempC;
+        return file;
       }
-      if (fallback === null) fallback = tempC;
+      if (fallback === null) fallback = file;
     }
     if (fallback !== null) return fallback;
   }
   return null;
+}
+
+function readLinuxHwmonCpuTemp(hwmonRoot = '/sys/class/hwmon') {
+  const file = findLinuxHwmonTempFile(hwmonRoot);
+  return file ? parseLinuxTempC(readTrimmed(file)) : null;
 }
 
 function readLinuxRaplEnergy(raplRoot = '/sys/class/powercap') {
@@ -110,6 +122,9 @@ class HardwareSampler {
     this.gpuPath = resolveGpuPath();
     this.prevRapl = null;
     this.cpuPowerW = null;
+    this.linuxHwmonTempFile = null;
+    this.linuxHwmonScanAt = -Infinity;
+    this.linuxCpuName = undefined;
     this.tick = this.tick.bind(this);
   }
 
@@ -124,8 +139,20 @@ class HardwareSampler {
     return { idle, total };
   }
 
+  _linuxCpuTempC(now) {
+    if (this.linuxHwmonTempFile) {
+      const tempC = parseLinuxTempC(readTrimmed(this.linuxHwmonTempFile));
+      if (tempC !== null) return tempC;
+      this.linuxHwmonTempFile = null;
+    }
+    if (now - this.linuxHwmonScanAt < HWMON_RESCAN_MS) return null;
+    this.linuxHwmonScanAt = now;
+    this.linuxHwmonTempFile = findLinuxHwmonTempFile();
+    return this.linuxHwmonTempFile ? parseLinuxTempC(readTrimmed(this.linuxHwmonTempFile)) : null;
+  }
+
   _readLinuxCpuSensors(now) {
-    const cpuTempC = readLinuxHwmonCpuTemp();
+    const cpuTempC = this._linuxCpuTempC(now);
     const rapl = readLinuxRaplEnergy();
     if (rapl) {
       if (this.prevRapl) {
@@ -138,14 +165,17 @@ class HardwareSampler {
       this.cpuPowerW = null;
     }
     if (cpuTempC === null && this.cpuPowerW === null) return null;
-    const cpuName = (os.cpus()[0] && os.cpus()[0].model) ? String(os.cpus()[0].model).trim() : null;
+    if (this.linuxCpuName === undefined) {
+      const model = os.cpus()[0] && os.cpus()[0].model;
+      this.linuxCpuName = model ? String(model).trim() : null;
+    }
     return {
       ok: true,
       at: now,
       cpuTempC,
       cpuPowerW: this.cpuPowerW,
       cpuFanRpm: null,
-      cpuName,
+      cpuName: this.linuxCpuName,
     };
   }
 
@@ -251,4 +281,4 @@ class HardwareSampler {
   }
 }
 
-module.exports = { HardwareSampler, resolveGpuPath, readLinuxHwmonCpuTemp, computeRaplPowerW };
+module.exports = { HardwareSampler, resolveGpuPath, findLinuxHwmonTempFile, readLinuxHwmonCpuTemp, computeRaplPowerW };
